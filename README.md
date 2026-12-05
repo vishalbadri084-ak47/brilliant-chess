@@ -1,13 +1,22 @@
 # Brilliant Chess
 
-Chess with real animals on a battlefield. Elephant (rook), horse (knight), camel (bishop), queen, king and soldier (pawn). Every piece carries a weapon, and captures play a short cartoon shot animation. You play gold against the computer. Easy, Medium and Hard levels, hints, undo, sounds and a share button.
+Chess with real cartoon animals, in the browser. Elephant = rook, horse = knight, camel = bishop, soldiers = pawns, and every piece is armed. Captures play a short muzzle-flash animation with generated sound.
 
-Play it: open `index.html` in any browser. No install, no build, no tracking.
+**Play:** https://vishalbadri084-ak47.github.io/brilliant-chess/
 
-## Licence note
-- Art: all pieces, the board and the animations are original SVG and CSS made for this project.
-- Engine: a small original minimax search written for this project (not Stockfish).
-- Sounds: generated live with the Web Audio API, no audio files.
-- Code and art: MIT licence (see LICENSE).
+## Modes
 
-Made by Brilliant Benius.
+- **Play vs Computer** - three levels (easy, medium, hard), play gold or dark.
+- **Play with a Friend** - create an invite link, send it to a friend, and you both play live from your own phones or computers. No accounts, no installs: the link opens the game and connects you directly (WebRTC via the free PeerJS cloud broker).
+
+## Board themes
+
+Pick from 5 themes: Forest, Classic, Ocean, Midnight, and the original Warzone battlefield. The host's theme syncs to the friend when the game starts.
+
+## Tech
+
+Single `index.html`. No build step, no dependencies at runtime beyond the PeerJS client CDN. All piece art is original inline SVG. Sounds are generated live with the Web Audio API. The chess engine is our own small alpha-beta search and supports castling, en passant, promotion, check, checkmate and stalemate.
+
+## License
+
+MIT. Art, engine and sounds are original to this project (Brilliant Benius).
