@@ -7,7 +7,7 @@ Chess with real cartoon animals, in the browser. Elephant = rook, horse = knight
 ## Modes
 
 - **Play vs Computer** - three levels (easy, medium, hard), play gold or dark.
-- **Play with a Friend** - create an invite link, send it to a friend, and you both play live from your own phones or computers. No accounts, no installs: the link opens the game and connects you directly (WebRTC via the free PeerJS cloud broker).
+- **Play with a Friend** - create an invite link, send it to a friend, and you both play live from your own phones or computers. No accounts, no installs: the link opens the game and connects you live over secure websockets (MQTT on a free public broker).
 
 ## Board themes
 
@@ -15,7 +15,7 @@ Pick from 5 themes: Forest, Classic, Ocean, Midnight, and the original Warzone b
 
 ## Tech
 
-Single `index.html`. No build step, no dependencies at runtime beyond the PeerJS client CDN. All piece art is original inline SVG. Sounds are generated live with the Web Audio API. The chess engine is our own small alpha-beta search and supports castling, en passant, promotion, check, checkmate and stalemate.
+Single `index.html`. No build step, no dependencies at runtime beyond the MQTT.js client CDN. All piece art is original inline SVG. Sounds are generated live with the Web Audio API. The chess engine is our own small alpha-beta search and supports castling, en passant, promotion, check, checkmate and stalemate.
 
 ## License
 
