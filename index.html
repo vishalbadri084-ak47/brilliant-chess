@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Brilliant Chess</title>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Georgia,'Times New Roman',serif;background:var(--page);color:var(--ink);text-align:center;transition:background .3s}
@@ -161,12 +161,11 @@ function ai(){if(over)return;const s=cp(),L=legal(s);if(!L.length)return;let bes
 L.sort(()=>Math.random()-.5);for(const m of L){const n={B:s.B.map(r=>r.map(x=>x&&{...x})),turn:s.turn,ep:s.ep,cr:{...s.cr}};apply(n,m);const v=search(n,+document.getElementById('lv').value,-1e9,1e9);
 if(turn=='w'?v>bv:v<bv){bv=v;best=m}}go(best)}
 // ---- v5: themes, modes, online 2-player ----
-let mode='ai',peer=null,conn=null,myColor='w',code=null,hostColor='w',aiColor='w';
-const PRE='brilliant-chess-';
+let mode='ai',myColor='w',code=null,hostColor='w',aiColor='w';
 const SW={classic:['#f0d9b5','#b58863'],forest:['#ebecd0','#6f9450'],ocean:['#e9f0f4','#6e8ea2'],midnight:['#d5d6e4','#4a5468'],warzone:['#d9b57a','#4a3a30']};
 let theme='forest';
 function setTheme(t){if(!SW[t])return;theme=t;document.body.dataset.theme=t;document.querySelectorAll('.sw').forEach(s=>s.classList.toggle('on',s.dataset.t==t))}
-function buildSw(el){if(!el)return;el.innerHTML='';for(const t in SW){const s=document.createElement('button');s.className='sw';s.dataset.t=t;s.title=t;s.style.background=`linear-gradient(135deg,${SW[t][0]} 50%,${SW[t][1]} 50%)`;s.onclick=()=>{setTheme(t);if(mode=='mp'&&conn&&conn.open)try{conn.send({t:'theme',theme:t})}catch(e){}};el.appendChild(s)}}
+function buildSw(el){if(!el)return;el.innerHTML='';for(const t in SW){const s=document.createElement('button');s.className='sw';s.dataset.t=t;s.title=t;s.style.background=`linear-gradient(135deg,${SW[t][0]} 50%,${SW[t][1]} 50%)`;s.onclick=()=>{setTheme(t);if(mode=='mp')try{send({t:'theme',theme:t})}catch(e){}};el.appendChild(s)}}
 function st(t){document.getElementById('st').textContent=t}
 function showGame(){document.getElementById('menu').hidden=true;document.getElementById('game').hidden=false}
 function uiAi(){document.getElementById('aiBox').hidden=false;document.getElementById('mpBox').hidden=true;document.getElementById('invBox').hidden=true}
@@ -176,36 +175,40 @@ function uiMp(){document.getElementById('aiBox').hidden=true;document.getElement
 function pickColor(c){hostColor=c;document.getElementById('cg').classList.toggle('on',c=='w');document.getElementById('cd').classList.toggle('on',c=='b')}
 function mkCode(){const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<6;i++)s+=a[Math.floor(Math.random()*a.length)];return s}
 function mkLink(){return location.origin+location.pathname+'#g='+code}
-function closeNet(){try{if(conn)conn.close()}catch(e){}try{if(peer)peer.destroy()}catch(e){}conn=null;peer=null}
+// online sync: MQTT over secure websockets on free public brokers. No accounts, no installs.
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+let mq=null,isHost=false,mqReady=false;
+function tBase(){return 'bchess1/'+code}
+function send(d){if(mq&&mqReady)try{mq.publish(tBase()+'/'+(isHost?'host':'guest'),JSON.stringify(d))}catch(e){}}
+function closeNet(){try{if(mq)mq.end(true)}catch(e){}mq=null;mqReady=false}
+function netFail(m){if(isHost){document.getElementById('invBox').hidden=false;document.getElementById('wait').textContent=m}else st(m)}
+function mqStart(tryIx,onReady){
+ if(typeof mqtt=='undefined'){netFail('Network library failed to load. Check your connection and retry.');return}
+ if(tryIx>=BROKERS.length){netFail('Could not reach the game server. Check your connection and retry.');return}
+ let done=false;
+ mq=mqtt.connect(BROKERS[tryIx],{keepalive:30,reconnectPeriod:2000,connectTimeout:8000});
+ mq.on('connect',()=>{done=true;mqReady=true;onReady()});
+ mq.on('message',(tp,pl)=>{let d;try{d=JSON.parse(pl.toString())}catch(e){return}onData(d)});
+ mq.on('close',()=>{mqReady=false});
+ mq.on('error',()=>{if(!done){try{mq.end(true)}catch(e){}mq=null;mqStart(tryIx+1,onReady)}})}
+function mpUi(){document.getElementById('undoBtn').hidden=true;document.getElementById('invBtn').hidden=false;document.getElementById('lv').style.display='none'}
 function hostGame(color){
-if(typeof Peer=='undefined'){document.getElementById('invBox').hidden=false;document.getElementById('wait').textContent='Network library failed to load. Check your connection and retry.';return}
-mode='mp';myColor=color;hostColor=color;closeNet();code=mkCode();
-peer=new Peer(PRE+code);
-peer.on('open',()=>{document.getElementById('invBox').hidden=false;document.getElementById('invLink').textContent=mkLink();document.getElementById('wait').textContent='Waiting for your friend to join. Keep this page open.'});
-peer.on('connection',c=>{if(conn&&conn.open){c.on('open',()=>c.close());return}
-conn=c;
-c.on('open',()=>{human=myColor;init();over=false;sel=null;last=null;showGame();document.getElementById('undoBtn').hidden=true;document.getElementById('invBtn').hidden=false;document.getElementById('lv').style.display='none';render();try{c.send({t:'start',guest:myColor=='w'?'b':'w',theme})}catch(e){}sfx('move');st(turn==myColor?'Friend joined! Your move (gold)':'Friend joined! Their move (gold)')});
-c.on('data',onData);
-c.on('close',()=>{conn=null;st('Friend disconnected. Tap Invite link to share a fresh game.')})});
-peer.on('error',e=>{if(e.type=='unavailable-id'){closeNet();hostGame(hostColor)}else{document.getElementById('invBox').hidden=false;document.getElementById('wait').textContent='Network error ('+e.type+'). Retry in a moment.'}})}
+ mode='mp';myColor=color;hostColor=color;isHost=true;closeNet();code=mkCode();
+ mqStart(0,()=>{mq.subscribe(tBase()+'/guest');document.getElementById('invBox').hidden=false;document.getElementById('invLink').textContent=mkLink();document.getElementById('wait').textContent='Waiting for your friend to join. Keep this page open.'})}
 function joinGame(c){
-if(typeof Peer=='undefined'){st('Network library failed to load. Check your connection and retry.');return}
-mode='mp';code=c;peer=new Peer();
-peer.on('open',()=>{conn=peer.connect(PRE+c,{reliable:true});
-conn.on('open',()=>st('Connected. Setting up the game...'));
-conn.on('data',onData);
-conn.on('close',()=>{conn=null;st('Disconnected from the game.')})});
-peer.on('error',e=>{st(e.type=='peer-unavailable'?'Game not found. The link may be old. Ask your friend for a fresh one.':'Network error ('+e.type+'). Retry in a moment.')})}
+ mode='mp';code=c;isHost=false;
+ mqStart(0,()=>{mq.subscribe(tBase()+'/host');send({t:'join'});st('Connected. Setting up the game...')})}
 function onData(d){
-if(!d||!d.t)return;
-if(d.t=='start'){myColor=d.guest;human=d.guest;if(d.theme)setTheme(d.theme);init();over=false;sel=null;last=null;showGame();document.getElementById('undoBtn').hidden=true;document.getElementById('invBtn').hidden=false;document.getElementById('lv').style.display='none';render();st(turn==myColor?'Your move (gold)':"Friend's move (gold)")}
-else if(d.t=='move'){go(d.m,true)}
-else if(d.t=='restart'){init();over=false;sel=null;last=null;render();st(turn==myColor?'New game, your move':"New game, friend's move")}
-else if(d.t=='theme'){setTheme(d.theme)}}
+ if(!d||!d.t)return;
+ if(d.t=='join'&&isHost){human=myColor;init();over=false;sel=null;last=null;showGame();mpUi();render();send({t:'start',guest:myColor=='w'?'b':'w',theme});sfx('move');st(turn==myColor?'Friend joined! Your move (gold)':'Friend joined! Their move (gold)')}
+ else if(d.t=='start'&&!isHost){myColor=d.guest;human=d.guest;if(d.theme)setTheme(d.theme);init();over=false;sel=null;last=null;showGame();mpUi();render();st(turn==myColor?'Your move (gold)':"Friend's move (gold)")}
+ else if(d.t=='move'){go(d.m,true)}
+ else if(d.t=='restart'){init();over=false;sel=null;last=null;render();st(turn==myColor?'New game, your move':"New game, friend's move")}
+ else if(d.t=='theme'){setTheme(d.theme)}}
 function copyLink(inGame){const t=mkLink();const done=()=>{if(inGame)st('Invite link copied. Send it to your friend.');else document.getElementById('wait').textContent='Link copied! Send it to your friend and keep this page open.'};
 if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,done);else done()}
 function shareLink(){const t=mkLink();if(navigator.share)navigator.share({text:'Play Brilliant Chess with me! Open this link: '+t});else copyLink()}
-function go(m,fromNet){if(mode=='mp'&&!fromNet&&conn&&conn.open){try{conn.send({t:'move',m})}catch(e){}}
+function go(m,fromNet){if(mode=='mp'&&!fromNet)send({t:'move',m});
 if(!animating&&(B[m.tr][m.tc]||m.ep)){sel=null;return anim(m,()=>go2(m))}go2(m)}
 function go2(m){const wasCap=!!B[m.tr][m.tc]||m.ep;hist.push(cp());const s=cp();apply(s,m);B=s.B;turn=s.turn;ep=s.ep;cr=s.cr;last=m;sel=null;render();
 const L=legal(cp());sfx(!L.length?'end':inChk(B,turn)?'chk':wasCap?'cap':'move');
@@ -228,12 +231,12 @@ if(B[r][c])d.innerHTML=art(B[r][c].t,B[r][c].c);
 if(vc==0){const s1=document.createElement('span');s1.className='cd r';s1.textContent=8-r;d.appendChild(s1)}
 if(vr==7){const s2=document.createElement('span');s2.className='cd f';s2.textContent='abcdefgh'[c];d.appendChild(s2)}
 d.onclick=()=>click(r,c);el.appendChild(d)}}
-function click(r,c){if(over||animating||turn!=human)return;if(mode=='mp'&&(!conn||!conn.open))return;
+function click(r,c){if(over||animating||turn!=human)return;if(mode=='mp'&&!mqReady)return;
 const p=B[r][c];if(sel){const m=legal(cp()).find(m=>m.fr==sel[0]&&m.fc==sel[1]&&m.tr==r&&m.tc==c);if(m)return go(m)}
 sel=p&&p.c==human?[r,c]:null;render()}
 function undo(){if(mode!='ai'||animating)return;if(hist.length<2&&turn==human&&hist.length<1)return;let n=turn==human?2:1;while(n--&&hist.length){const s=hist.pop();B=s.B;turn=s.turn;ep=s.ep;cr=s.cr}over=false;last=null;sel=null;render();st('Your move')}
 function newGame(w){mode='ai';human=w?'w':'b';init();render();st(w?'Your move (gold)':'Computer opens...');if(!w)setTimeout(ai,400)}
-function uiNew(){if(mode=='mp'){if(conn&&conn.open){init();over=false;sel=null;last=null;render();try{conn.send({t:'restart'})}catch(e){}st(turn==myColor?'New game, your move':"New game, friend's move")}}else newGame(human=='w')}
+function uiNew(){if(mode=='mp'){if(mqReady){init();over=false;sel=null;last=null;render();send({t:'restart'});st(turn==myColor?'New game, your move':"New game, friend's move")}}else newGame(human=='w')}
 buildSw(document.getElementById('swMenu'));buildSw(document.getElementById('swGame'));setTheme('forest');init();
 const jm=location.hash.match(/g=([a-z2-9]{6})/);
 if(jm){showGame();document.getElementById('undoBtn').hidden=true;document.getElementById('lv').style.display='none';render();st("Connecting to your friend's game...");joinGame(jm[1])}
